@@ -1,0 +1,31 @@
+[versions]
+agp = "9.5.3"
+kotlin = "2.4.21"
+compose = "1.13.0"
+composeMaterial3 = "1.5.0"
+activityCompose = "1.13.0"
+core = "1.19.1"
+lifecycle = "2.11.1"
+coroutines = "1.11.0"
+hiddenApiBypass = "6.2"
+privKit = "0.25.1"
+
+[libraries]
+androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activityCompose" }
+androidx-compose-material3 = { module = "androidx.compose.material3:material3", version.ref = "composeMaterial3" }
+androidx-compose-foundation = { module = "androidx.compose.foundation:foundation", version.ref = "compose" }
+androidx-compose-runtime = { module = "androidx.compose.runtime:runtime", version.ref = "compose" }
+androidx-compose-ui = { module = "androidx.compose.ui:ui", version.ref = "compose" }
+androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "core" }
+androidx-lifecycle-viewmodel = { module = "androidx.lifecycle:lifecycle-viewmodel", version.ref = "lifecycle" }
+androidx-lifecycle-viewmodel-compose = { module = "androidx.lifecycle:lifecycle-viewmodel-compose", version.ref = "lifecycle" }
+androidx-lifecycle-runtime-compose = { module = "androidx.lifecycle:lifecycle-runtime-compose", version.ref = "lifecycle" }
+kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
+hiddenapibypass = { module = "org.lsposed.hiddenapibypass:hiddenapibypass", version.ref = "hiddenApiBypass" }
+priv-ui-m3 = { module = "io.github.priv-kit:priv-ui-m3", version.ref = "privKit" }
+priv-core = { module = "io.github.priv-kit:priv-core", version.ref = "privKit" }
+priv-external-shizuku = { module = "io.github.priv-kit:priv-external-shizuku", version.ref = "privKit" }
+
+[plugins]
+android-application = { id = "com.android.application", version.ref = "agp" }
+kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
