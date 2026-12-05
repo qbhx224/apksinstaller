@@ -2,6 +2,8 @@
 
 一个只做一件事的安卓小工具：**把 `.apks` / `.apkm` / `.xapk` 这类拆分包直接装上，不再受系统安装器限制。**
 
+**[⬇ 下载最新版本 APK](https://github.com/qbhx224/apksinstaller/releases/latest)** · 需要 Android 8.0+
+
 系统自带的 `ACTION_VIEW(application/vnd.android.package-archive)` 只接受单个 APK，遇到 `.apks` 会报“解析程序包时出现问题”；而 `PackageInstaller` 的**会话式多分片安装**必须持有 `INSTALL_PACKAGES` 权限，普通应用拿不到。这个项目用 [priv-kit](https://github.com/priv-kit/priv-kit) 拿一个特权通道（Root / 无线 ADB / 手动 Shell），再走 `pm install-create` → `install-write` → `install-commit` 的原生流程，所以：
 
 - 新旧 Android 同一套代码路径，不依赖 `PackageInstaller` 的 Intent 接口；
