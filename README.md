@@ -1,33 +1,36 @@
 # APKS 安装器
 
-一个只做一件事的安卓小工具：**把 `.apks` / `.apkm` / `.xapk` 这类拆分包直接装上，不再受系统安装器限制。**
+一个专注做好一件事的安卓安装工具：**直接安装 `.apks` / `.apkm` / `.xapk` / `.apk`，自动按设备架构筛选兼容分片，同时支持免 Root 系统会话安装与 Root / ADB 特权静默安装。**
 
 **[⬇ 下载最新版本 APK](https://github.com/qbhx224/apksinstaller/releases/latest)** · 需要 Android 8.0+
 
-系统自带的 `ACTION_VIEW(application/vnd.android.package-archive)` 只接受单个 APK，遇到 `.apks` 会报“解析程序包时出现问题”；而 `PackageInstaller` 的**会话式多分片安装**必须持有 `INSTALL_PACKAGES` 权限，普通应用拿不到。这个项目用 [priv-kit](https://github.com/priv-kit/priv-kit) 拿一个特权通道（Root / 无线 ADB / 手动 Shell），再走 `pm install-create` → `install-write` → `install-commit` 的原生流程，所以：
+## 双引擎安装模式
 
-- 新旧 Android 同一套代码路径，不依赖 `PackageInstaller` 的 Intent 接口；
-- 支持任意分片数（base + config.* + 多 ABI/语言/密度）；
-- 安装过程完全可控：覆盖、降级、授予权限、先卸载、OBB 落地。
+| 能力 | 系统会话模式（默认，免 Root / ADB） | 特权模式（Root / 无线 ADB / 手动 Shell） |
+| --- | --- | --- |
+| 环境要求 | **无需 Root、无需电脑、无需无线调试**，仅需授予「安装未知应用」权限 | 通过 [priv-kit](https://github.com/priv-kit/priv-kit) 建立 Root / ADB / Shizuku 特权连接 |
+| 拆分包安装 | 原生 `PackageInstaller.Session` 多分片写入，弹出系统确认框点一次确认 | `pm install-create` → `install-write` → `install-commit` 静默安装 |
+| 智能分片筛选 | 支持（自动按 ABI / DPI / 语言匹配并可手动微调） | 支持 |
+| 高级选项 | 受系统 API 限制不可用 | 支持 Google Play 来源伪装（`-i com.android.vending`）、覆盖（`-r`）、降级（`-d`）、授权限（`-g`）、Android 14+ 绕过低目标 SDK 限制、安装前卸载 |
+| OBB 数据包 | 提示手动放入 `Android/obb/<包名>/` | 自动写入当前用户 OBB 目录并修正属主、权限与 SELinux 上下文 |
 
-## 功能
+## 功能亮点
 
 | 能力 | 说明 |
 | --- | --- |
-| 包解析 | 只读 zip 目录 + 抽出 base.apk 读 `PackageManager`，不动整个文件，几十 MB 的包也是秒开 |
-| 格式识别 | `.apks` / `.apkm` / `.xapk` / `.apk` / 普通 zip 拆分包的变体 |
-| 分片推送 | 通过 priv-kit 的文件代理流式写入 `/data/local/tmp/apks_installer/<时间戳>/`，64 KB 缓冲，实时进度与速率 |
-| 会话安装 | `pm install-create -S <总字节> [-r] [-d] [-g]` → 逐分片 `install-write` → `install-commit`，失败自动 `install-abandon` |
-| 选项 | 覆盖安装（`-r`）、允许降级（`-d`）、授予运行时权限（`-g`）、安装前卸载、安装 OBB |
-| XAPK / OBB | 识别 `Android/obb/<包名>/*.obb`，安装完成后复制到 `/sdcard/Android/obb/<包名>/` |
-| 清理 | 安装结束（无论成败）删除暂存目录；缓存包 6 小时后自动清理 |
+| 智能分片筛选 | 零外部依赖解析子 APK 二进制 `AndroidManifest.xml` 与 `lib/<abi>/*.so`，按设备 `SUPPORTED_ABIS`、屏幕 DPI、系统语言自动勾选兼容分片，避免多架构混装引发闪退，支持列表内手动微调与「恢复推荐」 |
+| 多格式支持 | `.apks`（含 `bundletool` 自动忽略冲突的 `standalones/`）、`.apkm`（解析 `info.json`）、`.xapk`（解析 `manifest.json` 与 OBB）、单 `.apk` 与通用 zip 拆分包 |
+| 来源伪装与兼容 | 特权模式默认开启 `-i com.android.vending` 与 `--user current`，规避 Play Integrity / Pairip 来源校验闪退；Android 14+ 默认开启 `--bypass-low-target-sdk-block`（不支持的 ROM 自动回退） |
+| 写入校验 | 统计每个分片实际写入字节数并校验 `> 0`，消除异常 zip 头 `size = -1` 导致的 `-S` 参数截断问题 |
 | 外部调用 | 支持从文件管理器 `VIEW` / 其它应用 `SEND` 打开安装包直接进入分析 |
 
 ## 环境要求
 
 - 设备：Android 8.0（API 26）及以上。Android 8/9 上 dex 走 `useLegacyPackaging`，已配置好。
 - 构建：JDK 17+、Android SDK Platform 36 + Build-Tools 37.0.0。
-- 特权：设备需要 root，**或**能开无线 ADB，**或**能用电脑执行一次启动脚本（见下）。
+- 权限：
+  - **免 Root 模式**：首次安装时按提示开启「允许安装未知应用」即可。
+  - **特权模式（可选）**：支持 Root、无线 ADB、Shizuku 或手动 Shell 启动。
 
 > 本项目用 `android.experimental.disableCompileSdkChecks=true` 关闭了 AAR 的 `minCompileSdk` 校验：priv-kit 0.25.1 的元数据声明要求 `compileSdk 37.1`，而它的字节码已经是预编译产物，用 36.1 编译不影响本项目的功能。若你本地装了 `platforms;android-37.1`，把 `app/build.gradle.kts` 里的 `release(36) { minorApiLevel = 1 }` 改成 `release(37) { minorApiLevel = 1 }`，并把 `gradle.properties` 里那行关校验的开关删掉即可。
 
@@ -39,66 +42,59 @@ echo "sdk.dir=/path/to/Android/Sdk" > local.properties
 
 # 使用仓库自带的 Gradle 9.9.2 wrapper
 ./gradlew assembleDebug
-# 产物：app/build/outputs/apk/debug/app-debug.apk
+./gradlew assembleRelease
 ```
 
 ## 使用流程
 
-1. **建立特权通道**（只需一次，服务会常驻）
-   打开 App → 右上角「特权未连接」→ 选一种方式启动：
-   - **Root**：直接点启动，弹出 `su` 授权即可。
-   - **无线 ADB**：电脑先执行 `adb tcpip 5555`，App 里填端口 `5555` 连接，手机上勾选「一律允许 USB 调试」。
-   - **手动 Shell**：页面会显示一条启动命令，复制到电脑执行（形如 `adb shell sh /data/local/tmp/priv.sh`），执行完回到 App 即变「已连接」。
-2. **选包**：点「选择安装包」，选 `.apks` / `.apkm` / `.xapk` / `.apk`。界面显示应用名、包名、版本、分片列表（base 单独标记）与总大小。
-3. **按需勾选**：覆盖 / 降级 / 授予权限 / 先卸载 / 安装 OBB。
-4. **开始安装**：进度条分两段（推送 → 安装），日志区实时显示 `pm` 的原始输出，失败时直接看日志定位。
+1. **选包**：点「选择安装包」（或从文件管理器直接用本应用打开），支持 `.apks` / `.apkm` / `.xapk` / `.apk`。
+2. **确认分片**：界面自动勾选适配当前设备的 ABI、DPI、语言和特性分片，不兼容架构会高亮提示；需要时可手动勾选微调或点「恢复推荐」。
+3. **直接安装（免 Root）**：点「开始安装」，按提示授予「安装未知应用」权限并在系统弹窗中确认即可。
+4. **特权模式（可选）**：点顶部状态卡或右上角进入「特权服务」页，通过 Root / 无线 ADB / Shizuku / 手动 Shell 启动后返回主页，即可解锁静默安装、Google Play 来源伪装、降级、授权限与 OBB 自动写入。
 
 ## 实现原理
 
 ```
-SAF 选包
-  └─ 复制到 cacheDir/bundles（ZipFile 需要随机读）
-  └─ 读 zip 中央目录：*.apk 分片 / *.obb
-  └─ 抽 base.apk → getPackageArchiveInfo() → 包名/版本/应用名
-安装
-  └─ Privilege.file("/data/local/tmp/apks_installer/<ts>") 建目录
-  └─ 逐分片 openOutputStream() 流式写入（特权进程落盘，shell 可读）
-  └─ /system/bin/sh -c "pm install-create -S <总大小> -r ..."
-        ↳ 正则取 "Success: created install session [42]"
-  └─ 逐分片 "pm install-write -S <大小> 42 00_base.apk <path>"
-  └─ "pm install-commit 42"（超时 15 分钟，足够大包）
-        ↳ 失败：pm install-abandon 42
-  └─ 需要时复制 OBB → /sdcard/Android/obb/<包名>/
-  └─ finally：deleteRecursively() 清暂存
-```
+SAF 选包 / VIEW / SEND
+  └─ 复制到 cacheDir/bundles（带时间戳前缀防冲突）
+  └─ 单 APK 直接解析；拆分包读 zip + manifest.json/info.json + 二进制 AXML + lib/<abi>/
+  └─ SplitSelector 按设备 ABI / DPI / 语言推荐兼容分片，UI 允许微调
 
-关键点在于**文件必须落在特权进程能读的地方**：`/data/local/tmp` 是 shell 可写可读、`pm` 也能读的位置，因此分片不是从 App 的私有目录直接喂给 `pm`，而是先用 priv-kit 的文件代理写过去。
+安装（自动按特权连接状态切换）
+  ├─ 未连接特权（系统会话模式）
+  │    └─ PackageInstaller.Session(MODE_FULL_INSTALL)
+  │    └─ 逐分片 openWrite() + fsync() → commit(显式 PendingIntent)
+  │    └─ SessionInstallReceiver 收到 STATUS_PENDING_USER_ACTION → 拉起系统确认框
+  │
+  └─ 已连接特权（pm 模式）
+       └─ 流式推送到 /data/local/tmp/apks_installer/<ts>/ 并统计实际写入字节数
+       └─ pm install-create --user current -S <实际总字节> [-r] [-d] [-g] [-i com.android.vending] [--bypass-low-target-sdk-block]
+       └─ 逐分片 pm install-write -S <实际分片字节> → pm install-commit（失败自动 install-abandon）
+       └─ 需要时写入 /storage/emulated/<userId>/Android/obb/<包名>/ 并修正属主与权限
+       └─ finally：清理暂存目录
+```
 
 ## 项目结构
 
 ```
 app/src/main/java/com/yg/apksinstaller/
-├── App.kt                      # Application：API 28+ 放开 hidden API 限制（priv-kit 需要）
+├── App.kt                          # Application：API 28+ 放开 hidden API 限制（priv-kit 需要）
 ├── archive/
-│   ├── BundleInfo.kt           # BundleFormat / SplitEntry / ObbEntry / BundleInfo / LoadedBundle
-│   └── BundleReader.kt         # 缓存复制、格式识别、zip 解析、base 探测、包信息读取
+│   ├── ApkManifestParser.kt        # 零依赖二进制 AndroidManifest.xml（AXML）解析器
+│   ├── BundleInfo.kt               # 包/分片/OBB 数据模型与分类枚举
+│   ├── BundleReader.kt             # 单 APK / 拆分包解析、manifest.json/info.json 与原生库扫描
+│   └── SplitSelector.kt            # 基于设备 ABI / DPI / 语言的分片自动筛选器
 ├── install/
-│   └── PrivilegeInstaller.kt   # 暂存 → install-create/write/commit → OBB → 清理
+│   ├── PrivilegeInstaller.kt       # 特权模式：暂存 → pm 会话安装 → OBB 写入与权限修复
+│   ├── SystemSessionInstaller.kt   # 免 Root 模式：PackageInstaller.Session 多分片安装
+│   └── SessionInstallReceiver.kt   # 系统安装会话广播接收器与事件分发
 └── ui/
-    ├── MainActivity.kt         # 入口、VIEW/SEND 意图、安装页 ↔ 特权页切换
-    ├── InstallerViewModel.kt   # UI 状态机（分析/安装/进度/日志/提示）
-    ├── InstallerScreen.kt      # 主页：包信息、选项、进度、日志
-    ├── PrivilegeScreen.kt      # priv-kit 的 PrivilegeM3Page
+    ├── MainActivity.kt             # 入口、VIEW/SEND 意图、权限与确认弹窗拉起、页面切换
+    ├── InstallerViewModel.kt       # UI 状态机（解析/分片选择/双引擎安装/日志）
+    ├── InstallerScreen.kt          # 主页：模式状态、包信息、分片微调、选项、进度与日志
+    ├── PrivilegeScreen.kt          # priv-kit 特权服务页（含 BackHandler 返回主页）
     └── Theme.kt
 ```
-
-## 已知限制
-
-- 需要特权通道；纯无 root、无 ADB 的设备只能装单 APK（`pm` 会话安装走不通）。
-- `pm` 每个命令的输出有上限，超大包若被截断，`install-write` 的进度以 App 日志为准。
-- 暂存目录需要约 2 倍包体积的空闲 `/data` 空间（原包在 cache + 分片在 tmp）；安装结束即释放。
-- 签名冲突默认不会自动处理，需要手动勾「安装前卸载」（会丢应用数据）。
-- OBB 落地路径固定为 `/sdcard/Android/obb/<包名>/`，未处理 scoped storage 的变体目录。
 
 ## 依赖
 
