@@ -39,9 +39,26 @@ class BundleReader(private val context: Context) {
             }
         }
         val target = File(directory, "${System.currentTimeMillis()}_${sanitizeFileName(displayName)}")
-        context.contentResolver.openInputStream(uri)?.use { input ->
-            target.outputStream().use { output -> input.copyTo(output, DEFAULT_BUFFER_SIZE) }
-        } ?: throw IOException("无法读取所选文件：$uri")
+        try {
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                target.outputStream().use { output ->
+                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                    var copied = 0L
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        copied += read
+                        if (copied > MAX_ARCHIVE_BYTES) {
+                            throw IOException("安装包超过 ${MAX_ARCHIVE_BYTES / (1024 * 1024 * 1024)} GB 限制")
+                        }
+                        output.write(buffer, 0, read)
+                    }
+                }
+            } ?: throw IOException("无法读取所选文件：$uri")
+        } catch (error: Throwable) {
+            target.delete()
+            throw error
+        }
         return target
     }
 
@@ -55,8 +72,10 @@ class BundleReader(private val context: Context) {
         }
 
     fun inspect(archive: File, displayName: String): BundleInfo {
+        validateArchiveSize(archive)
         val format = detectFormat(displayName)
         ZipFile(archive).use { zip ->
+            validateZipEntries(zip)
             if (isStandaloneApk(zip, format)) {
                 return inspectSingleApk(archive, zip, displayName)
             }
@@ -268,6 +287,34 @@ class BundleReader(private val context: Context) {
         return out.toByteArray()
     }
 
+    private fun validateArchiveSize(archive: File) {
+        if (!archive.isFile || archive.length() <= 0L) {
+            throw IOException("安装包为空或无法访问")
+        }
+        if (archive.length() > MAX_ARCHIVE_BYTES) {
+            throw IOException("安装包超过 ${MAX_ARCHIVE_BYTES / (1024 * 1024 * 1024)} GB 限制")
+        }
+    }
+
+    private fun validateZipEntries(zip: ZipFile) {
+        var count = 0
+        var declaredSize = 0L
+        val entries = zip.entries()
+        while (entries.hasMoreElements()) {
+            val entry = entries.nextElement()
+            count++
+            if (count > MAX_ZIP_ENTRIES) {
+                throw IOException("压缩包包含过多文件，已拒绝继续解析")
+            }
+            if (entry.size > 0L) {
+                declaredSize += entry.size
+                if (declaredSize > MAX_DECLARED_UNCOMPRESSED_BYTES) {
+                    throw IOException("压缩包展开体积超过限制，已拒绝继续解析")
+                }
+            }
+        }
+    }
+
     private data class BundleMetadata(
         val packageName: String? = null,
         val appLabel: String? = null,
@@ -337,5 +384,8 @@ class BundleReader(private val context: Context) {
     companion object {
         private const val DEFAULT_BUFFER_SIZE = 64 * 1024
         private const val MAX_MANIFEST_BYTES = 4 * 1024 * 1024
+        private const val MAX_ARCHIVE_BYTES = 4L * 1024 * 1024 * 1024
+        private const val MAX_DECLARED_UNCOMPRESSED_BYTES = 16L * 1024 * 1024 * 1024
+        private const val MAX_ZIP_ENTRIES = 10_000
     }
 }
